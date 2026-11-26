@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homerun-Style Crypto HF Terminal</title>
+  <style>
+    :root { --bg:#0b0f17; --panel:#121826; --border:#1f2937; --text:#e5e7eb; --muted:#9ca3af; --green:#10b981; --red:#ef4444; --amber:#f59e0b; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); padding:16px; line-height:1.4; }
+    header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:16px; flex-wrap:wrap; gap:12px; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; }
+    .badge { font-size:12px; padding:3px 9px; border-radius:999px; background:#1e293b; color:var(--green); border:1px solid #065f46; text-transform:uppercase; }
+    .badge.paused { color:var(--amber); border-color:#92400e; }
+    .controls { display:flex; gap:8px; }
+    button { background:#1f2937; color:var(--text); border:1px solid #374151; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600; }
+    button:hover { background:#374151; }
+    button.danger { background:#7f1d1d; border-color:#991b1b; }
+    .grid-kpi { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px; }
+    .kpi-label { font-size:12px; color:var(--muted); text-transform:uppercase; }
+    .kpi-value { font-size:24px; font-weight:700; margin-top:4px; }
+    .pos { color:var(--green); }
+    .neg { color:var(--red); }
+    .layout { display:grid; grid-template-columns:2fr 1fr; gap:16px; }
+    @media (max-width:960px) { .layout { grid-template-columns:1fr; } }
+    h2 { font-size:14px; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-size:12px; }
+    .pill { display:inline-block; padding:2px 7px; border-radius:4px; font-size:11px; font-weight:600; }
+    .pill.yes, .pill.healthy { background:rgba(16,185,129,0.15); color:var(--green); }
+    .pill.no { background:rgba(239,68,68,0.15); color:var(--red); }
+    .pill.cooldown { background:rgba(245,158,11,0.15); color:var(--amber); }
+    .strat-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid var(--border); font-size:13px; }
+    .strat-row:last-child { border-bottom:none; }
+    .muted { color:var(--muted); font-size:12px; }
+    svg { width:100%; height:90px; display:block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Crypto HF Bot</span>
+      <span id="modeBadge" class="badge">SHADOW</span>
+      <span id="statusBadge" class="badge">ACTIVE</span>
+    </div>
+    <div class="controls">
+      <button onclick="togglePause()">Szünet / Folytatás</button>
+      <button class="danger" onclick="emergencyPause()">Kill-Switch</button>
+    </div>
+  </header>
+  <section class="grid-kpi">
+    <div class="card"><div class="kpi-label">Egyenleg</div><div id="kpiEquity" class="kpi-value">$0.00</div></div>
+    <div class="card"><div class="kpi-label">Összes PnL</div><div id="kpiPnl" class="kpi-value">$0.00</div></div>
+    <div class="card"><div class="kpi-label">Nyerési arány</div><div id="kpiWinRate" class="kpi-value">0%</div></div>
+    <div class="card"><div class="kpi-label">Ügyletek</div><div id="kpiTrades" class="kpi-value">0</div></div>
+    <div class="card"><div class="kpi-label">L2 Snapshotok</div><div id="kpiSnapshots" class="kpi-value">0</div></div>
+  </section>
+  <div class="layout">
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <div class="card">
+        <h2>Equity Görbe</h2>
+        <svg viewBox="0 0 600 90" preserveAspectRatio="none"><polyline id="equityLine" fill="none" stroke="#10b981" stroke-width="2" points="0,45 600,45" /></svg>
+      </div>
+      <div class="card">
+        <h2>Legutóbbi ügyletek</h2>
+        <table><thead><tr><th>Idő</th><th>Stratégia</th><th>Piac</th><th>Oldal</th><th>Típus</th><th>Ár</th><th>Méret</th><th>PnL</th></tr></thead><tbody id="tradesBody"></tbody></table>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <div class="card"><h2>Stratégiák</h2><div id="strategiesList"></div></div>
+      <div class="card"><h2>Polygon RPC Pool</h2><div id="rpcList"></div></div>
+    </div>
+  </div>
+  <script>
+    async function fetchState() { const r = await fetch('/api/state'); render(await r.json()); }
+    async function togglePause() { await fetch('/api/control/toggle_pause', {method:'POST'}); fetchState(); }
+    async function emergencyPause() { await fetch('/api/control/kill_switch', {method:'POST'}); fetchState(); }
+    async function toggleStrategy(n) { await fetch('/api/control/strategy/' + encodeURIComponent(n), {method:'POST'}); fetchState(); }
+    function render(d) {
+      document.getElementById('modeBadge').textContent = (d.mode || 'shadow').toUpperCase();
+      const sb = document.getElementById('statusBadge');
+      sb.textContent = d.paused ? 'PAUSED' : 'ACTIVE';
+      sb.className = 'badge' + (d.paused ? ' paused' : '');
+      document.getElementById('kpiEquity').textContent = '$' + Number(d.equity).toFixed(2);
+      const pe = document.getElementById('kpiPnl');
+      pe.textContent = (d.total_pnl >= 0 ? '+' : '') + '$' + Number(d.total_pnl).toFixed(2);
+      pe.className = 'kpi-value ' + (d.total_pnl >= 0 ? 'pos' : 'neg');
+      document.getElementById('kpiWinRate').textContent = Number(d.win_rate).toFixed(1) + '%';
+      document.getElementById('kpiTrades').textContent = d.total_trades;
+      document.getElementById('kpiSnapshots').textContent = d.snapshots_count;
+      const c = d.equity_curve || [];
+      if (c.length >= 2) {
+        const min = Math.min(...c), max = Math.max(...c), span = Math.max(1, max - min);
+        document.getElementById('equityLine').setAttribute('points', c.map((v, i) => `${((i/(c.length-1))*600).toFixed(1)},${(82-((v-min)/span)*74).toFixed(1)}`).join(' '));
+      }
+      document.getElementById('tradesBody').innerHTML = (d.recent_trades || []).map(t => `<tr><td class="muted">${new Date(t.ts*1000).toLocaleTimeString()}</td><td>${t.strategy}</td><td>${t.symbol} ${t.timeframe}</td><td><span class="pill ${t.side.toLowerCase()}">${t.side}</span></td><td class="muted">${t.order_type}</td><td>${Number(t.entry_price).toFixed(3)}</td><td>$${Number(t.size_usd).toFixed(2)}</td><td class="${t.pnl_usd>=0?'pos':'neg'}">${t.pnl_usd>=0?'+':''}$${Number(t.pnl_usd).toFixed(2)}</td></tr>`).join('');
+      document.getElementById('strategiesList').innerHTML = (d.strategies || []).map(s => `<div class="strat-row"><div><div>${s.name}</div><div class="muted">${s.layer}</div></div><button onclick="toggleStrategy('${s.name}')">${s.enabled?'ON':'OFF'}</button></div>`).join('');
+      document.getElementById('rpcList').innerHTML = (d.rpc_health || []).map(r => `<div class="strat-row"><div style="overflow:hidden;text-overflow:ellipsis;max-width:220px;"><div>${r.url.replace('https://','')}</div><div class="muted">${r.latency_ms} ms | hibák: ${r.errors}</div></div><span class="pill ${r.status}">${r.status}</span></div>`).join('');
+    }
+    fetchState(); setInterval(fetchState, 2000);
+  </script>
+</body>
+</html>

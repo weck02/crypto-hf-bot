@@ -1,0 +1,17 @@
+[Unit]
+Description=Crypto HF Prediction Market Bot + Homerun Dashboard
+After=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/crypto_hf_bot
+ExecStart=/opt/crypto_hf_bot/.venv/bin/python -O main.py --mode shadow --record --dashboard-port 8080
+Restart=always
+RestartSec=5
+MemoryMax=256M
+CPUQuota=50%
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
